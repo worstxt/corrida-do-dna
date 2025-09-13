@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>DNA Evolution Runner</title>
+<style>
+  body { margin:0; background:#000; }
+  canvas { display:block; margin:0 auto; }
+  #hud { 
+    text-align:center; 
+    font-family:Arial, sans-serif; 
+    font-size:20px; 
+    margin-top:5px; 
+    color:#fff;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="800" height="400"></canvas>
+<div id="hud">
+  DNA: <span id="dnaCount">0</span> | Pontuação: <span id="score">0</span> | Evolução: <span id="evolution">1</span> | Bioma: <span id="biomeName">Deserto</span>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const dnaCountEl = document.getElementById("dnaCount");
+const scoreEl = document.getElementById("score");
+const evolutionEl = document.getElementById("evolution");
+const biomeNameEl = document.getElementById("biomeName");
+
+// Biomas
+const biomes = [
+  { name:"Deserto", bg:"#EDC9AF", ground:"#DEB887" },
+  { name:"Floresta", bg:"#228B22", ground:"#556B2F" },
+  { name:"Pântano", bg:"#556B2F", ground:"#2E8B57" },
+  { name:"Montanha", bg:"#A9A9A9", ground:"#808080" }
+];
+let currentBiome = 0;
+
+// Jogador
+const player = { x:100, y:300, w:30, h:30, vy:0, onGround:false, evolution:1, glow:0 };
+
+// Física
+const GRAVITY = 0.8;
+const JUMP = 16;
+let SPEED = 3;
+const groundY = 350;
+
+// Obstáculos
+let obstacles = [];
+function spawnObstacle() {
+  const width = 20 + Math.random()*20;
+  const height = 20 + Math.random()*50;
+  obstacles.push({ x:canvas.width, y:groundY - height, w:width, h:height });
+}
+
+// DNA
+let dnaItems = [];
+function spawnDNA() {
+  const y = groundY - 50 - Math.random()*100;
+  dnaItems.push({ x:canvas.width, y:y, r:20, collected:false });
+}
+
+// Sons
+const jumpSound = new Audio("jump.mp3");
+const dnaSound = new Audio("dna.mp3");
+
+// Controles
+window.addEventListener("keydown", e => {
+  if((e.key === " " || e.key === "ArrowUp" || e.key === "w") && player.onGround && !gameOver && !finalGame){
+    player.vy = -JUMP;
+    player.onGround = false;
+    jumpSound.currentTime = 0;
+    jumpSound.play();
+  }
+});
+
+// Pontuação e DNA
+let score = 0;
+let collected = 0;
+let evolutionLevel = 1;
+const evolutionColors = ["#FFFFFF","#00BFFF","#8A2BE2","#FF4500","#FFD700"];
+let obstacleTimer = 0;
+let dnaTimer = 0;
+let gameOver = false;
+let finalGame = false;
+let restartTimer = 0;
+
+function update() {
+  if(gameOver || finalGame){
+    restartTimer--;
+    if(restartTimer <= 0 && !finalGame){ resetGame(); }
+    return;
+  }
+
+  // Pontuação
+  score++;
+  scoreEl.textContent = score;
+
+  // Dificuldade progressiva
+  if(score % 500 === 0) SPEED += 0.2;
+
+  // Gravidade
+  player.vy += GRAVITY;
+  player.y += player.vy;
+
+  // Checa chão
+  if(player.y + player.h >= groundY){
+    player.y = groundY - player.h;
+    player.vy = 0;
+    player.onGround = true;
+  } else {
+    player.onGround = false;
+  }
+
+  // Obstáculos
+  obstacleTimer++;
+  if(obstacleTimer > 90){ spawnObstacle(); obstacleTimer = 0; }
+  for(let i=obstacles.length-1;i>=0;i--){
+    obstacles[i].x -= SPEED;
+    if(player.x < obstacles[i].x + obstacles[i].w &&
+       player.x + player.w > obstacles[i].x &&
+       player.y < obstacles[i].y + obstacles[i].h &&
+       player.y + player.h > obstacles[i].y){
+         gameOver = true;
+         restartTimer = 120;
+    }
+    if(obstacles[i].x + obstacles[i].w < 0) obstacles.splice(i,1);
+  }
+
+  // DNA
+  dnaTimer++;
+  if(dnaTimer > 150) { spawnDNA(); dnaTimer = 0; }
+  for(let i=dnaItems.length-1;i>=0;i--){
+    dnaItems[i].x -= SPEED;
+    if(!dnaItems[i].collected){
+      const dx = (player.x + player.w/2) - dnaItems[i].x;
+      const dy = (player.y + player.h/2) - dnaItems[i].y;
+      if(Math.sqrt(dx*dx + dy*dy) < dnaItems[i].r + player.w/2){
+        dnaItems[i].collected = true;
+        collected++;
+        dnaCountEl.textContent = collected;
+        player.glow = 20;
+
+        dnaSound.currentTime = 0;
+        dnaSound.play();
+
+        // Evolução a cada 5 DNA
+        if(collected % 5 === 0){
+          evolutionLevel++;
+          player.evolution = evolutionLevel;
+          evolutionEl.textContent = evolutionLevel;
+          player.w += 5;
+          player.h += 5;
+        }
+
+        // Muda de bioma a cada 6 DNA
+        if(collected % 6 === 0){
+          currentBiome++;
+          if(currentBiome >= biomes.length){
+            currentBiome = biomes.length - 1; // mantém Montanha
+          }
+          // FINAL DO JOGO ao chegar em Montanha
+          if(biomes[currentBiome].name === "Montanha"){
+            finalGame = true;
+          }
+        }
+      }
+    }
+    if(dnaItems[i].x + dnaItems[i].r < 0) dnaItems.splice(i,1);
+  }
+
+  if(player.glow > 0) player.glow--;
+}
+
+function draw(){
+  // Fundo do bioma
+  ctx.fillStyle = biomes[currentBiome].bg;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // Chão
+  ctx.fillStyle = biomes[currentBiome].ground;
+  ctx.fillRect(0,groundY,canvas.width,canvas.height - groundY);
+
+  // Obstáculos
+  ctx.fillStyle = "#8B0000";
+  for(const o of obstacles){ ctx.fillRect(o.x,o.y,o.w,o.h); }
+
+  // DNA
+  for(const d of dnaItems){
+    if(!d.collected){
+      ctx.beginPath();
+      ctx.arc(d.x,d.y,d.r,0,Math.PI*2);
+      ctx.fillStyle = "gold";
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Jogador
+  const color = evolutionColors[player.evolution-1] || "#FF0000";
+  ctx.fillStyle = color;
+  ctx.fillRect(player.x,player.y,player.w,player.h);
+
+  // Brilho ao coletar DNA
+  if(player.glow > 0){
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(player.x-2,player.y-2,player.w+4,player.h+4);
+  }
+
+  // Nome do bioma
+  biomeNameEl.textContent = biomes[currentBiome].name;
+
+  // Game Over
+  if(gameOver){
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = "white";
+    ctx.font = "40px Arial";
+    ctx.fillText("GAME OVER", canvas.width/2 - 120, canvas.height/2);
+  }
+
+  // Fim de jogo
+  if(finalGame){
+    ctx.fillStyle = "rgba(0,0,0,0.8)";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = "yellow";
+    ctx.font = "35px Arial";
+    ctx.fillText("Parabéns, você é o melhor!", canvas.width/2 - 230, canvas.height/2);
+  }
+}
+
+function loop(){ update(); draw(); requestAnimationFrame(loop); }
+
+function resetGame(){
+  player.x = 100; player.y = 300; player.w = 30; player.h = 30; 
+  player.vy = 0; player.evolution = 1; player.glow = 0;
+  obstacles = []; dnaItems = []; score = 0; collected = 0; evolutionLevel = 1;
+  dnaCountEl.textContent = collected; scoreEl.textContent = score; evolutionEl.textContent = evolutionLevel;
+  currentBiome = 0; SPEED = 4;
+  gameOver = false; finalGame = false;
+}
+
+loop();
+</script>
+</body>
+</html>
